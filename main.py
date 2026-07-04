@@ -1,8 +1,9 @@
 from networksecurity.components.data_ingestion import DataIngestion
 from networksecurity.components.data_validation import DataValidation
+from networksecurity.components.data_transformation import DataTransformation
 from networksecurity.exception import NetworkSecurityException
 from networksecurity.logging import logging
-from networksecurity.entity import DataIngestionConfig,DataValidationConfig
+from networksecurity.entity import DataIngestionConfig,DataValidationConfig,DataTransformationConfig
 from networksecurity.entity import TrainingPipelineConfig
 import sys
 
@@ -32,6 +33,16 @@ if __name__=='__main__':
         logging.info("Data Validation Completed")
         
         print(datavalidationartifact)
+        
+        datatransformationconfig=DataTransformationConfig(trainingpipelineconfig)
+        data_transformation=DataTransformation(datavalidationartifact,datatransformationconfig)
+        
+        logging.info("Initiate Data Transformation")
+        
+        datatransformationartifact=data_transformation.initiate_data_transformation()
+        print(datatransformationartifact)
+        
+        logging.info("Data Transformation Completed")
         
         
         
