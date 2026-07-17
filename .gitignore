@@ -1,1 +1,8 @@
 .env
+mlruns/
+mlflow.db
+Artifacts/
+__pycache__/    
+*.pyc
+logs/
+*.egg-info/
