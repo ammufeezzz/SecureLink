@@ -1,6 +1,7 @@
 from networksecurity.entity import ClassificationMetricArtifact
 from networksecurity.exception import NetworkSecurityException
 from sklearn.metrics import f1_score,precision_score,recall_score
+import sys
 
 def get_classification_score(y_pred,y_true)->ClassificationMetricArtifact:
     try:
@@ -16,5 +17,5 @@ def get_classification_score(y_pred,y_true)->ClassificationMetricArtifact:
         
         return classification_metric
     except Exception as e:
-        return NetworkSecurityException(e,sys)
+        raise NetworkSecurityException(e,sys)
         

@@ -46,6 +46,9 @@ class DataIngestion:
             
             if "_id" in df.columns.to_list():
                 df=df.drop(columns='_id')
+                
+            #keep only the columns which are present in the schema file
+            df=df[["having_IP_Address","URL_Length","Shortining_Service","having_At_Symbol","double_slash_redirecting","Prefix_Suffix","having_Sub_Domain","HTTPS_token","SSLfinal_State","URL_of_Anchor","Request_URL","Links_in_tags","SFH","Result"]]    
             
             
             df.replace({"na":np.nan},inplace=True)   

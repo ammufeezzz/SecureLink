@@ -8,6 +8,7 @@ dill
 pyaml
 scipy
 mlflow
+dagshub
 
 
 -e .

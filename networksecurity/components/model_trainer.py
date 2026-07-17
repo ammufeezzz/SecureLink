@@ -7,8 +7,6 @@ from networksecurity.utils.main_utils import load_object,save_object,load_numpy_
 from networksecurity.utils.ml_utils.model import NetworkModel
 from networksecurity.utils.ml_utils.metric import get_classification_score
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import r2_score
-from sklearn.neighbors import KNeighborsClassifier
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import (
     AdaBoostClassifier,
@@ -16,6 +14,11 @@ from sklearn.ensemble import (
     RandomForestClassifier,
 )
 import mlflow
+import dotenv
+import dagshub
+dotenv.load_dotenv()
+
+dagshub.init(repo_owner=os.getenv("MLFLOW_TRACKING_USERNAME"), repo_name=os.getenv("MLFLOW_TRACKING_REPO"), mlflow=True)
 
 class ModelTrainer:
     def __init__(self,model_trainer_config:ModelTrainerConfig,data_transformation_artifact:DataTransformationArtifact):
@@ -25,15 +28,22 @@ class ModelTrainer:
         except Exception as e:
             raise NetworkSecurityException(e,sys)
         
-    def track_mlflow(self,model,classification_metric):
+    def track_mlflow(self,model,classification_train_metric,classification_test_metric):
         with mlflow.start_run():
-            f1_score=classification_metric.f1_score
-            precision_score=classification_metric.precision_score
-            recall_score=classification_metric.recall_score
+            f1_score_train=classification_train_metric.f1_score
+            precision_score_train=classification_train_metric.precision_score
+            recall_score_train=classification_train_metric.recall_score
             
-            mlflow.log_metric("f1_score",f1_score)
-            mlflow.log_metric("precision_score",precision_score)
-            mlflow.log_metric("recall_score",recall_score)
+            f1_score_test=classification_test_metric.f1_score
+            precision_score_test=classification_test_metric.precision_score
+            recall_score_test=classification_test_metric.recall_score    
+            
+            mlflow.log_metric("f1_score_train",f1_score_train)
+            mlflow.log_metric("precision_score_train",precision_score_train)
+            mlflow.log_metric("recall_score_train",recall_score_train)
+            mlflow.log_metric("f1_score_test",f1_score_test)
+            mlflow.log_metric("precision_score_test",precision_score_test)
+            mlflow.log_metric("recall_score_test",recall_score_test)
             mlflow.sklearn.log_model(sk_model=model,artifact_path="model",registered_model_name="NetworkSecurityModel")    
         
     def train_model(self,x_train,y_train,x_test,y_test):
@@ -82,13 +92,12 @@ class ModelTrainer:
         
         classification_train_metric=get_classification_score(y_true=y_train,y_pred=y_train_pred)
         
-        self.track_mlflow(best_model,classification_train_metric)
         
         y_test_pred=best_model.predict(x_test)
         
         classification_test_metric=get_classification_score(y_pred=y_test_pred,y_true=y_test)
         
-        self.track_mlflow(best_model,classification_test_metric)
+        self.track_mlflow(best_model,classification_train_metric,classification_test_metric)
         
         preprocessor=load_object(file_path=self.data_transformation_artifact.transformed_object_file_path)
         
@@ -99,6 +108,9 @@ class ModelTrainer:
         Network_Model=NetworkModel(preprocessor=preprocessor,model=best_model)
         
         save_object(file_path=self.model_trainer_config.trained_model_file_path,obj=Network_Model)
+        
+        save_object("final_models/model.pkl",Network_Model)
+        
         
         model_trainer_artifact=ModelTrainerArtifact(
             trained_model_file_path=self.model_trainer_config.trained_model_file_path,
