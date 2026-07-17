@@ -6,6 +6,8 @@ import sys
 import numpy as np
 import pickle 
 import dill
+from sklearn.metrics import f1_score
+from sklearn.model_selection import GridSearchCV
 
 def read_yaml_file(file_path:str)->dict:
     try:
@@ -43,7 +45,60 @@ def save_object(file_path:str,obj:object)->None:
         logging.info("Exiting the save object method of MainUtils class")
 
     except Exception as e:
-        raise NetworkSecurityException(e,sys)        
+        raise NetworkSecurityException(e,sys)
+    
+def load_object(file_path:str)->object:
+    try:
+        logging.info("Entered the load object method of MainUtils class")
+        if not os.path.exists(file_path):
+            raise Exception(f"The file:{file_path} does not exist")
+       
+        with open(file_path,"rb") as file_obj:
+            print(file_obj) 
+            return pickle.load(file_obj)
+    except Exception as e:
+        raise NetworkSecurityException(e,sys)    
+    
+def load_numpy_array_data(file_path:str)->np.array:
+    try:
+        with open(file_path,"rb") as file_obj:
+            return np.load(file_obj)
+    except Exception as e:
+        raise NetworkSecurityException(e,sys) 
+    
+def evaluate_model(X_train,y_train,X_test,y_test,models,param):
+    try:
+        report={}
+        for i in range(len(models)):
+            model=list(models.values())[i]
+            params=param[list(models.keys())[i]]
+            
+            gs=GridSearchCV(model,params,cv=3)
+            gs.fit(X_train,y_train)
+            
+            model.set_params(**gs.best_params_)
+            model.fit(X_train,y_train)
+            
+            y_train_pred=gs.predict(X_train)
+            y_test_pred=gs.predict(X_test)
+            
+            train_model_score=f1_score(y_train,y_train_pred,zero_division=0)
+            test_model_score=f1_score(y_test,y_test_pred,zero_division=0)
+            
+            report[list(models.keys())[i]]=test_model_score
+            
+        return report    
+            
+    except Exception as e:
+        raise NetworkSecurityException(e,sys)    
+        
+    
+    
+           
+        
+            
+    
+    
                 
         
             
