@@ -1,4 +1,4 @@
-from fastapi import FastAPI,HTTPException,Depends
+from fastapi import FastAPI,HTTPException,Depends,BackgroundTasks
 from networksecurity.utils.main_utils import load_object
 from pydantic import BaseModel
 from networksecurity.utils.ml_utils.model import URLUtils
@@ -39,6 +39,16 @@ def get_current_user(token:str=Depends(oauth2_scheme)):
         raise HTTPException(status_code=401,detail="Token expired")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401,detail="Invalid Token")
+    
+def record_clicks(code:str):
+    today=datetime.now(timezone.utc).strftime("%Y-%m-%d")  
+    links_collection.update_one(
+        {"_id":code},
+        {
+            "$inc":{"total_clicks":1,f"daily_clicks.{today}":1},
+            "$set":{"last_accessed":datetime.now(timezone.utc)} 
+        }
+    )  
 
 
 class URLRequest(BaseModel):
@@ -109,7 +119,6 @@ def register(request:RegisterRequest):
         raise HTTPException(status_code=400,detail="Username already taken")
     return {"message":"User registered successfully!"} 
 
-
 @app.post("/auth/login")
 def login(form_data:OAuth2PasswordRequestForm=Depends()):
     #check is user exists in the db
@@ -128,13 +137,27 @@ def login(form_data:OAuth2PasswordRequestForm=Depends()):
         "access_token":token,
         "token_type":"bearer"
     }
+    
+@app.get("/analytics/{code}")
+def analytics(code:str):
+    doc=links_collection.find_one({"_id":code})
+    if doc is None:
+        raise HTTPException(status_code=404,detail="Short link not found")
+    
+    return {
+        "code":code,
+        "total_clicks":doc.get("total_clicks",0),
+        "daily_clicks":doc.get("daily_clicks",{}),
+        "last_accessed":doc.get("last_accessed")
+    }    
         
-
 @app.get("/{code}")
-def redirect(code:str):
+def redirect(code:str,background_tasks:BackgroundTasks):
     doc=links_collection.find_one({"_id":code})
     
     if doc is None:
         raise HTTPException(status_code=404,detail="Short Link not found")
     
+    background_tasks.add_task(record_clicks,code)
+            
     return RedirectResponse(url=doc["url"],status_code=302)    
