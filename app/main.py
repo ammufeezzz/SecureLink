@@ -3,7 +3,7 @@ from networksecurity.utils.main_utils import load_object
 from pydantic import BaseModel
 from networksecurity.utils.ml_utils.model import URLUtils
 import pandas as pd 
-from app import base62encode,get_next_id,get_reasons,links_collection,blocked_collection,hash_password,verify_password,users_collection
+from app import base62encode,get_next_id,get_reasons,links_collection,blocked_collection,hash_password,verify_password,users_collection,redis_client
 from datetime import datetime,timezone,timedelta
 from fastapi.responses import RedirectResponse
 from pymongo.errors import DuplicateKeyError
@@ -153,11 +153,18 @@ def analytics(code:str):
         
 @app.get("/{code}")
 def redirect(code:str,background_tasks:BackgroundTasks):
-    doc=links_collection.find_one({"_id":code})
     
-    if doc is None:
-        raise HTTPException(status_code=404,detail="Short Link not found")
+    url=redis_client.get(code)
+    
+    if url is None:
+        doc=links_collection.find_one({"_id":code})
+        
+        if doc is None:
+            raise HTTPException(status_code=404,detail="Short Link not found")
+        url=doc["url"]
+        
+        redis_client.set(code,url,ex=86400)
     
     background_tasks.add_task(record_clicks,code)
             
-    return RedirectResponse(url=doc["url"],status_code=302)    
+    return RedirectResponse(url=url,status_code=302)    

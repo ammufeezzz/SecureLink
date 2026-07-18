@@ -17,6 +17,7 @@ uvicorn[standard]
 bcrypt
 PyJWT
 python-multipart
+redis
 
 
 
