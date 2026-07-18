@@ -9,6 +9,9 @@ pyaml
 scipy
 mlflow
 dagshub
+tldextract
+beautifulsoup4
+requests
 
 
 -e .
