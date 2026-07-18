@@ -7,6 +7,8 @@ from bs4 import BeautifulSoup
 
 class URLUtils:
     def __init__(self, url):
+        if not urlparse(url).scheme:
+            url="https://"+url
         self.url=url
         self.parsed_url=urlparse(url=url)
         self.extracted=tldextract.extract(url)
@@ -157,17 +159,7 @@ class URLUtils:
             return 0
         
         return 1 
-        
-        
-         
-        
-        
-        
-        
-            
-
-
-        
+ 
     def extract_features(self)->dict[str,int]:
         URL_Length=-1 if len(self.url)>75 else 1 if len(self.url)<54 else 0
         
@@ -207,6 +199,3 @@ class URLUtils:
         }
         
    
-if __name__ == "__main__":
-    print(URLUtils("https://this-domain-definitely-does-not-exist-99999.com"
-).extract_features())

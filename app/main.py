@@ -1,0 +1,140 @@
+from fastapi import FastAPI,HTTPException,Depends
+from networksecurity.utils.main_utils import load_object
+from pydantic import BaseModel
+from networksecurity.utils.ml_utils.model import URLUtils
+import pandas as pd 
+from app import base62encode,get_next_id,get_reasons,links_collection,blocked_collection,hash_password,verify_password,users_collection
+from datetime import datetime,timezone,timedelta
+from fastapi.responses import RedirectResponse
+from pymongo.errors import DuplicateKeyError
+import jwt
+import os 
+from dotenv import load_dotenv
+from fastapi.security import OAuth2PasswordBearer,OAuth2PasswordRequestForm
+
+load_dotenv() 
+
+JWT_SECRET=os.getenv("JWT_SECRET")
+JWT_ALGORITHM="HS256"
+
+oauth2_scheme=OAuth2PasswordBearer(tokenUrl="/auth/login")
+
+network_model=load_object("final_models/model.pkl") 
+
+app=FastAPI(title="SecureLink")
+
+def analyze_url(url:str):
+    features=URLUtils(url).extract_features()
+    df=pd.DataFrame([features])[network_model.preprocessor.feature_names_in_]
+    prediction=network_model.predict(df)[0]
+    return prediction,features
+
+
+def get_current_user(token:str=Depends(oauth2_scheme)):
+    try:
+        payload=jwt.decode(token,JWT_SECRET,algorithms=[JWT_ALGORITHM])
+        return payload["sub"]
+    
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401,detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401,detail="Invalid Token")
+
+
+class URLRequest(BaseModel):
+    url:str
+    
+class RegisterRequest(BaseModel):
+    username:str
+    password:str  
+    
+
+@app.get("/")
+def health():
+    return {"status":"SecureLink is running","model_loaded":"network_model is not None"} 
+
+@app.post("/predict")
+def predict(request:URLRequest):
+    #1. extract the 13 features
+    prediction=analyze_url(request.url)[0]
+    
+    return {"url":request.url,"safe":bool(prediction==1)}
+
+@app.post("/encode")
+def encode(request:URLRequest,current_user:str=Depends(get_current_user)):
+    
+       
+    prediction,features=analyze_url(request.url)
+    
+    if prediction!=1:
+        reasons=get_reasons(features=features)
+        blocked_collection.insert_one({
+            "url":request.url,
+            "reasons":reasons,
+            "timestamp":datetime.now(timezone.utc)
+        })
+        
+        return {
+            "safe":False,
+            "message":"This URL was blocked as potentially unsafe",
+            "reasons":reasons
+        }
+    existing=links_collection.find_one({"url":request.url})
+    if existing:
+        code=existing["_id"]    
+    else:    
+        code=base62encode(get_next_id())
+        links_collection.insert_one({
+            "_id":code,
+            "url":request.url,
+            "created_at":datetime.now(timezone.utc)
+        }) 
+        
+    return {
+            "safe":True,
+            "short_url":f"http://localhost:8000/{code}",
+            "code":code
+        }       
+
+@app.post("/auth/register")
+def register(request:RegisterRequest):
+    hashed=hash_password(request.password)
+    try:
+        users_collection.insert_one({
+            "username":request.username,
+            "password":hashed,
+            "created_at":datetime.now(timezone.utc)
+        })
+    except DuplicateKeyError:
+        raise HTTPException(status_code=400,detail="Username already taken")
+    return {"message":"User registered successfully!"} 
+
+
+@app.post("/auth/login")
+def login(form_data:OAuth2PasswordRequestForm=Depends()):
+    #check is user exists in the db
+    user=users_collection.find_one({"username":form_data.username})
+    
+    if user is None or not verify_password(form_data.password,user["password"]):
+        raise HTTPException(status_code=401,detail="Invalid username or password")
+    
+    payload={
+        "sub":form_data.username,
+        "exp":datetime.now(timezone.utc)+timedelta(hours=1)
+    }
+    
+    token=jwt.encode(payload,JWT_SECRET,JWT_ALGORITHM)
+    return {
+        "access_token":token,
+        "token_type":"bearer"
+    }
+        
+
+@app.get("/{code}")
+def redirect(code:str):
+    doc=links_collection.find_one({"_id":code})
+    
+    if doc is None:
+        raise HTTPException(status_code=404,detail="Short Link not found")
+    
+    return RedirectResponse(url=doc["url"],status_code=302)    

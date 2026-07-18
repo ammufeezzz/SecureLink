@@ -12,6 +12,12 @@ dagshub
 tldextract
 beautifulsoup4
 requests
+fastapi
+uvicorn[standard]
+bcrypt
+PyJWT
+python-multipart
+
 
 
 -e .
