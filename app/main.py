@@ -1,4 +1,4 @@
-from fastapi import FastAPI,HTTPException,Depends,BackgroundTasks
+from fastapi import FastAPI,HTTPException,Depends,BackgroundTasks,Request
 from networksecurity.utils.main_utils import load_object
 from pydantic import BaseModel
 from networksecurity.utils.ml_utils.model import URLUtils
@@ -50,6 +50,35 @@ def record_clicks(code:str):
         }
     )  
 
+def rate_limit(current_user:str=Depends(get_current_user)):
+    key=f"current_user:{current_user}"
+    count=redis_client.incr(key)
+    if count==1:
+        redis_client.expire(key,60)
+    
+    if count>10:
+        raise HTTPException(status_code=429,detail="Too many requests, slow down!")  
+    
+    return current_user  
+
+def rate_limit_ip(request:Request):
+    ip=request.client.host
+    key=f"ratelimit:ip:{ip}"
+    count=redis_client.incr(key)
+    if count==1:
+        redis_client.expire(key,60)
+    if count>20:
+        raise HTTPException(status_code=429,detail="Too many requests, slow down!")  
+    
+def rate_limit_login(request:Request):
+    ip=request.client.host
+    key=f"ratelimit:login:{ip}"
+    count=redis_client.incr(key)
+    if count==1:
+        redis_client.expire(key,60)
+    if count>5:
+        raise HTTPException(status_code=429,detail="Too many requests, slow down!")  
+          
 
 class URLRequest(BaseModel):
     url:str
@@ -64,14 +93,14 @@ def health():
     return {"status":"SecureLink is running","model_loaded":"network_model is not None"} 
 
 @app.post("/predict")
-def predict(request:URLRequest):
+def predict(request:URLRequest,_:None=Depends(rate_limit_ip)):
     #1. extract the 13 features
     prediction=analyze_url(request.url)[0]
     
     return {"url":request.url,"safe":bool(prediction==1)}
 
 @app.post("/encode")
-def encode(request:URLRequest,current_user:str=Depends(get_current_user)):
+def encode(request:URLRequest,current_user:str=Depends(rate_limit)):
     
        
     prediction,features=analyze_url(request.url)
@@ -107,7 +136,7 @@ def encode(request:URLRequest,current_user:str=Depends(get_current_user)):
         }       
 
 @app.post("/auth/register")
-def register(request:RegisterRequest):
+def register(request:RegisterRequest,_:None=Depends(rate_limit_ip)):
     hashed=hash_password(request.password)
     try:
         users_collection.insert_one({
@@ -120,7 +149,7 @@ def register(request:RegisterRequest):
     return {"message":"User registered successfully!"} 
 
 @app.post("/auth/login")
-def login(form_data:OAuth2PasswordRequestForm=Depends()):
+def login(form_data:OAuth2PasswordRequestForm=Depends(),_:None=Depends(rate_limit_login)):
     #check is user exists in the db
     user=users_collection.find_one({"username":form_data.username})
     
