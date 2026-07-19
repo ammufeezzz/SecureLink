@@ -136,6 +136,7 @@ def encode(request:URLRequest,current_user:str=Depends(rate_limit)):
         links_collection.insert_one({
             "_id":code,
             "url":request.url,
+            "owner":current_user,
             "created_at":datetime.now(timezone.utc)
         }) 
         
@@ -189,6 +190,22 @@ def analytics(code:str):
         "daily_clicks":doc.get("daily_clicks",{}),
         "last_accessed":doc.get("last_accessed")
     }    
+    
+@app.get("/my-links")
+def my_links(current_user:str=Depends(get_current_user)):
+    links=links_collection.find({"owner":current_user})
+    return[
+        {
+            "code":link["_id"],
+            "url":link["url"],
+            "short_url":f"http://localhost:8000/{link['_id']}",
+            "total_clicks":link.get("total_clicks",0),
+            "daily_clicks":link.get("daily_clicks",{}),
+            "last_accessed":link.get("last_accessed")
+            
+        }
+        for link in links
+    ]    
         
 @app.get("/{code}")
 def redirect(code:str,background_tasks:BackgroundTasks):
