@@ -5,7 +5,66 @@ import heroImg from "./assets/hero.png";
 import "./App.css";
 
 function App() {
-  const [count, setCount] = useState(0);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [isError, setIsError] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [mode, setMode] = useState("login");
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const res = await fetch("http://localhost:8000/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setMessage("Registered! You can log in now.");
+        setIsError(false);
+      } else {
+        setMessage(data.detail);
+        setIsError(true);
+      }
+    } catch (err) {
+      setMessage("Something went wrong");
+      setIsError(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+
+    try {
+      const res = await fetch("http://localhost:8000/auth/login", {
+        method: "POST",
+        headers: { "Content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ username, password }),
+      });
+
+      const data = await res.json();
+
+      if (res.ok) {
+        localStorage.setItem("token", data.access_token);
+        setMessage("Logged in!");
+        setIsError(false);
+      } else {
+        setMessage(data.detail);
+        setIsError(true);
+      }
+    } catch (err) {
+      setMessage("Something went wrong");
+      setIsError(true);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <>
@@ -41,46 +100,63 @@ function App() {
           <div className="h-full w-1/2 flex justify-center items-center  ">
             <div className="w-[420px] rounded-2xl border border-green-500/20 bg-[#111111] p-8 shadow-lg">
               <h2 className="mb-2 text-3xl font-bold text-white">
-                Create Account
+                {mode === "login" ? "Welcome Back" : "Create Account"}
               </h2>
 
               <p className="mb-6 text-gray-400">
                 Secure your links with AI-powered protection.
               </p>
 
-              <form className="flex flex-col gap-4">
+              <form className="flex flex-col gap-4" onSubmit={mode==="login"?handleLogin:handleRegister}>
                 <input
                   type="text"
                   placeholder="Username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
                   className="rounded-lg border border-gray-700 bg-black px-4 py-3 text-white outline-none transition focus:border-green-500"
                 />
-
-                <input
-                  type="email"
-                  placeholder="Email"
-                  className="rounded-lg border border-gray-700 bg-black px-4 py-3 text-white outline-none transition focus:border-green-500"
-                />
-
                 <input
                   type="password"
                   placeholder="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   className="rounded-lg border border-gray-700 bg-black px-4 py-3 text-white outline-none transition focus:border-green-500"
                 />
 
                 <button
                   type="submit"
                   className="mt-2 rounded-lg bg-green-600 py-3 font-semibold text-white transition hover:bg-green-500"
+                  disabled={loading}
                 >
-                  Sign Up
+                  {mode === "login"
+                    ? loading
+                      ? "Signing In..."
+                      : "Sign In"
+                    : loading
+                      ? "Signing Up..."
+                      : "Sign Up"}
                 </button>
               </form>
 
-              <p className="mt-6 text-center text-sm text-gray-400">
-                Already have an account?{" "}
-                <span className="cursor-pointer text-green-500 hover:text-green-400">
-                  Login
-                </span>
-              </p>
+              {message ? (
+                <p
+                  className={`text-sm ${isError ? "text-red-400" : "text-green-400"} text-center mt-4`}
+                >
+                  {message}
+                </p>
+              ) : (
+                <p className="mt-6 text-center text-sm text-gray-400">
+                  {mode === "login"
+                    ? "Need an Account? "
+                    : "Already have an account? "}
+                  <span className="cursor-pointer text-green-500 hover:text-green-400" onClick={()=>{
+                    setMode(mode==="login"?"register":"login")
+                    setMessage("")
+                  }}>
+                    {mode === "login" ? "Sign up" : "Sign in "}
+                  </span>
+                </p>
+              )}
             </div>
 
             {/* register/login card*/}

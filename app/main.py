@@ -11,6 +11,8 @@ import jwt
 import os 
 from dotenv import load_dotenv
 from fastapi.security import OAuth2PasswordBearer,OAuth2PasswordRequestForm
+from fastapi.middleware.cors import CORSMiddleware
+
 
 load_dotenv() 
 
@@ -22,6 +24,14 @@ oauth2_scheme=OAuth2PasswordBearer(tokenUrl="/auth/login")
 network_model=load_object("final_models/model.pkl") 
 
 app=FastAPI(title="SecureLink")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
 
 def analyze_url(url:str):
     features=URLUtils(url).extract_features()
