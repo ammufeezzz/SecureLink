@@ -12,6 +12,8 @@ import os
 from dotenv import load_dotenv
 from fastapi.security import OAuth2PasswordBearer,OAuth2PasswordRequestForm
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, field_validator
+from urllib.parse import urlparse
 
 
 load_dotenv() 
@@ -93,6 +95,21 @@ def rate_limit_login(request:Request):
 class URLRequest(BaseModel):
     url:str
     
+    @field_validator("url")
+    @classmethod
+    def normalize_url(cls,v):
+        v=v.strip()
+        
+        if not v:
+            raise ValueError("URL cannot be empty")
+        
+        if not urlparse(v).scheme:
+            v="https://"+v
+            
+            
+        return v    
+         
+    
 class RegisterRequest(BaseModel):
     username:str
     password:str  
@@ -128,7 +145,7 @@ def encode(request:URLRequest,current_user:str=Depends(rate_limit)):
             "message":"This URL was blocked as potentially unsafe",
             "reasons":reasons
         }
-    existing=links_collection.find_one({"url":request.url})
+    existing=links_collection.find_one({"url":request.url,"owner":current_user})
     if existing:
         code=existing["_id"]    
     else:    
@@ -174,6 +191,7 @@ def login(form_data:OAuth2PasswordRequestForm=Depends(),_:None=Depends(rate_limi
     
     token=jwt.encode(payload,JWT_SECRET,JWT_ALGORITHM)
     return {
+        "user_name":form_data.username,
         "access_token":token,
         "token_type":"bearer"
     }

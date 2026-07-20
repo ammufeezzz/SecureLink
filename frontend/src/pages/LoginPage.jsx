@@ -23,6 +23,7 @@ function LoginPage() {
       });
       const data = await res.json();
       if (res.ok) {
+        setMode("login")
         setMessage("Registered! You can log in now.");
         setIsError(false);
       } else {
@@ -52,6 +53,7 @@ function LoginPage() {
 
       if (res.ok) {
         localStorage.setItem("token", data.access_token);
+        localStorage.setItem("username",data.user_name);
         navigate("/dashboard")
         setMessage("Logged in!");
         setIsLoggedIn(true);

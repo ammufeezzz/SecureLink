@@ -14,7 +14,7 @@ cluster = os.getenv("MONGODB_CLUSTER")
 
 
 
-uri =  f"mongodb+srv://{username}:{password}@{cluster}/?retryWrites=true&w=majority&appName=SecureLink"
+uri = os.getenv("MONGODB_URI") or f"mongodb+srv://{username}:{password}@{cluster}/?retryWrites=true&w=majority&appName=SecureLink"
 
 client=pymongo.MongoClient(uri)
 
@@ -26,7 +26,7 @@ blocked_collection=db["blocked_links"]
 counters_collection=db["counters"]
 users_collection=db["users"]
 
-links_collection.create_index("url",unique=True)
+links_collection.create_index([("owner",1),("url",1)],unique=True)
 users_collection.create_index("username",unique=True)
 
 
