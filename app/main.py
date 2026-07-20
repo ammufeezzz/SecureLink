@@ -196,18 +196,18 @@ def login(form_data:OAuth2PasswordRequestForm=Depends(),_:None=Depends(rate_limi
         "token_type":"bearer"
     }
     
-@app.get("/analytics/{code}")
-def analytics(code:str):
-    doc=links_collection.find_one({"_id":code})
-    if doc is None:
-        raise HTTPException(status_code=404,detail="Short link not found")
+# @app.get("/analytics/{code}")
+# def analytics(code:str):
+#     doc=links_collection.find_one({"_id":code})
+#     if doc is None:
+#         raise HTTPException(status_code=404,detail="Short link not found")
     
-    return {
-        "code":code,
-        "total_clicks":doc.get("total_clicks",0),
-        "daily_clicks":doc.get("daily_clicks",{}),
-        "last_accessed":doc.get("last_accessed")
-    }    
+#     return {
+#         "code":code,
+#         "total_clicks":doc.get("total_clicks",0),
+#         "daily_clicks":doc.get("daily_clicks",{}),
+#         "last_accessed":doc.get("last_accessed")
+#     }    
     
 @app.get("/my-links")
 def my_links(current_user:str=Depends(get_current_user)):
