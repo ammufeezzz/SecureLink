@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 load_dotenv() 
 
 JWT_SECRET=os.getenv("JWT_SECRET")
+BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
 JWT_ALGORITHM="HS256"
 
 oauth2_scheme=OAuth2PasswordBearer(tokenUrl="/auth/login")
@@ -159,7 +160,7 @@ def encode(request:URLRequest,current_user:str=Depends(rate_limit)):
         
     return {
             "safe":True,
-            "short_url":f"http://localhost:8000/{code}",
+            "short_url":f"{BASE_URL}/r/{code}",
             "code":code
         }       
 
@@ -216,7 +217,7 @@ def my_links(current_user:str=Depends(get_current_user)):
         {
             "code":link["_id"],
             "url":link["url"],
-            "short_url":f"http://localhost:8000/{link['_id']}",
+            "short_url":f"{BASE_URL}/r/{link['_id']}",
             "total_clicks":link.get("total_clicks",0),
             "daily_clicks":link.get("daily_clicks",{}),
             "last_accessed":link.get("last_accessed")
@@ -225,7 +226,7 @@ def my_links(current_user:str=Depends(get_current_user)):
         for link in links
     ]    
         
-@app.get("/{code}")
+@app.get("/r/{code}")
 def redirect(code:str,background_tasks:BackgroundTasks):
     
     url=redis_client.get(code)
