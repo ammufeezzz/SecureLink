@@ -1,6 +1,7 @@
 import { FaRegUser } from "react-icons/fa";
 import { useState, useEffect } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
+import { API_BASE } from "../api";
 
 function Dashboard() {
   const token = localStorage.getItem("token");
@@ -30,7 +31,7 @@ function Dashboard() {
     setResult(null);
 
     try {
-      const res = await fetch("http://localhost:8000/encode", {
+      const res = await fetch(`${API_BASE}/encode`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -51,7 +52,7 @@ function Dashboard() {
     if (view != "analytics") return;
     const fetchLinks = async () => {
       try {
-        const res = await fetch("http://localhost:8000/my-links", {
+        const res = await fetch(`${API_BASE}/my-links`, {
           method: "GET",
           headers: {
             Authorization: `Bearer ${token}`,
