@@ -11,6 +11,6 @@ services:
     env_file:
       - .env
     environment:
-      - BASE_URL=http://16.170.207.188
+      - BASE_URL=http://13.62.33.153
 
       
