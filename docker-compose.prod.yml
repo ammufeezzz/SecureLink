@@ -14,9 +14,10 @@ services:
     env_file:
       - .env
     environment:
-      - BASE_URL=http://13.62.33.153
+      - BASE_URL=https://securelinkai.xyz
+
 
 volumes:
-  caddy_data      
+  caddy_data:      
 
       
