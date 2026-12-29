@@ -3,8 +3,11 @@ from networksecurity.utils.main_utils import load_object
 from pydantic import BaseModel
 from networksecurity.utils.ml_utils.model import URLUtils
 import pandas as pd 
+import json
+import re
 from app import base62encode,get_next_id,get_reasons,links_collection,blocked_collection,hash_password,verify_password,users_collection,redis_client
 from datetime import datetime,timezone,timedelta
+from typing import Literal
 from fastapi.responses import RedirectResponse
 from pymongo.errors import DuplicateKeyError
 import jwt
@@ -109,11 +112,36 @@ class URLRequest(BaseModel):
             
             
         return v    
+
+
+class ShortenRequest(URLRequest):
+    expires_in_days: Literal[1, 7, 30] | None = None
+    alias: str | None = None
+
+    @field_validator("alias")
+    @classmethod
+    def normalize_alias(cls, value):
+        if value is None:
+            return value
+
+        value=value.strip().lower()
+        if (
+            not 3 <= len(value) <= 30
+            or re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*",value) is None
+        ):
+            raise ValueError(
+                "Alias must be 3-30 characters with lowercase letters, numbers, and single hyphens"
+            )
+        return value
          
     
 class RegisterRequest(BaseModel):
     username:str
     password:str  
+
+
+class LinkStatusRequest(BaseModel):
+    is_active: bool
     
 
 @app.get("/")
@@ -128,7 +156,7 @@ def predict(request:URLRequest,_:None=Depends(rate_limit_ip)):
     return {"url":request.url,"safe":bool(prediction==1)}
 
 @app.post("/encode")
-def encode(request:URLRequest,current_user:str=Depends(rate_limit)):
+def encode(request:ShortenRequest,current_user:str=Depends(rate_limit)):
     
        
     prediction,features=analyze_url(request.url)
@@ -146,22 +174,75 @@ def encode(request:URLRequest,current_user:str=Depends(rate_limit)):
             "message":"This URL was blocked as potentially unsafe",
             "reasons":reasons
         }
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(days=request.expires_in_days)
+        if request.expires_in_days is not None
+        else None
+    )
     existing=links_collection.find_one({"url":request.url,"owner":current_user})
     if existing:
-        code=existing["_id"]    
-    else:    
-        code=base62encode(get_next_id())
-        links_collection.insert_one({
-            "_id":code,
+        if request.alias is not None and existing["_id"]!=request.alias:
+            raise HTTPException(
+                status_code=409,
+                detail="This URL already has a short link. Delete it before assigning another alias."
+            )
+        code=existing["_id"]
+        links_collection.update_one(
+            {"_id":code,"owner":current_user},
+            {"$set":{"expires_at":expires_at}}
+        )
+        redis_client.delete(code)
+    else:
+        link={
             "url":request.url,
             "owner":current_user,
+            "is_active":True,
+            "expires_at":expires_at,
             "created_at":datetime.now(timezone.utc)
-        }) 
+        }
+        if request.alias is not None:
+            code=request.alias
+            try:
+                links_collection.insert_one({**link,"_id":code})
+            except DuplicateKeyError:
+                existing_url=links_collection.find_one(
+                    {"url":request.url,"owner":current_user}
+                )
+                if existing_url is None or existing_url["_id"]!=code:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="That custom alias is already in use."
+                    )
+                links_collection.update_one(
+                    {"_id":code,"owner":current_user},
+                    {"$set":{"expires_at":expires_at}}
+                )
+        else:
+            while True:
+                code=base62encode(get_next_id())
+                try:
+                    links_collection.insert_one({**link,"_id":code})
+                    break
+                except DuplicateKeyError:
+                    existing_url=links_collection.find_one(
+                        {"url":request.url,"owner":current_user}
+                    )
+                    if existing_url is not None:
+                        code=existing_url["_id"]
+                        links_collection.update_one(
+                            {"_id":code,"owner":current_user},
+                            {"$set":{"expires_at":expires_at}}
+                        )
+                        break
+                    if links_collection.find_one({"_id":code}) is None:
+                        raise
+                    continue
         
     return {
             "safe":True,
             "short_url":f"{BASE_URL}/r/{code}",
-            "code":code
+            "code":code,
+            "expires_at":expires_at
         }       
 
 @app.post("/auth/register")
@@ -220,25 +301,79 @@ def my_links(current_user:str=Depends(get_current_user)):
             "short_url":f"{BASE_URL}/r/{link['_id']}",
             "total_clicks":link.get("total_clicks",0),
             "daily_clicks":link.get("daily_clicks",{}),
-            "last_accessed":link.get("last_accessed")
+            "last_accessed":link.get("last_accessed"),
+            "is_active":link.get("is_active",True),
+            "expires_at":link.get("expires_at")
             
         }
         for link in links
     ]    
+
+@app.patch("/my-links/{code}/status")
+def update_link_status(
+    code:str,
+    request:LinkStatusRequest,
+    current_user:str=Depends(get_current_user)
+):
+    result=links_collection.update_one(
+        {"_id":code,"owner":current_user},
+        {"$set":{"is_active":request.is_active}}
+    )
+    if result.matched_count==0:
+        raise HTTPException(status_code=404,detail="Short link not found")
+
+    redis_client.delete(code)
+    return {"code":code,"is_active":request.is_active}
+
+@app.delete("/my-links/{code}")
+def delete_link(code:str,current_user:str=Depends(get_current_user)):
+    result=links_collection.delete_one({"_id":code,"owner":current_user})
+    if result.deleted_count==0:
+        raise HTTPException(status_code=404,detail="Short link not found")
+
+    redis_client.delete(code)
+    return {"message":"Short link deleted"}
         
 @app.get("/r/{code}")
 def redirect(code:str,background_tasks:BackgroundTasks):
-    
-    url=redis_client.get(code)
-    
-    if url is None:
+    cached=redis_client.get(code)
+    link_data=None
+    if cached is not None:
+        try:
+            candidate=json.loads(cached)
+        except json.JSONDecodeError:
+            candidate=None
+        if isinstance(candidate,dict) and isinstance(candidate.get("url"),str):
+            link_data=candidate
+
+    if link_data is None:
         doc=links_collection.find_one({"_id":code})
-        
         if doc is None:
             raise HTTPException(status_code=404,detail="Short Link not found")
-        url=doc["url"]
-        
-        redis_client.set(code,url,ex=86400)
+        expires_at=doc.get("expires_at")
+        if isinstance(expires_at,datetime):
+            if expires_at.tzinfo is None:
+                expires_at=expires_at.replace(tzinfo=timezone.utc)
+            expires_at=expires_at.isoformat()
+        link_data={
+            "url":doc["url"],
+            "is_active":doc.get("is_active",True),
+            "expires_at":expires_at
+        }
+        redis_client.set(code,json.dumps(link_data),ex=86400)
+
+    if not link_data.get("is_active",True):
+        raise HTTPException(status_code=410,detail="This short link is paused")
+
+    expires_at=link_data.get("expires_at")
+    if expires_at is not None:
+        expires_at=datetime.fromisoformat(expires_at)
+        if expires_at.tzinfo is None:
+            expires_at=expires_at.replace(tzinfo=timezone.utc)
+        if expires_at<=datetime.now(timezone.utc):
+            raise HTTPException(status_code=410,detail="This short link has expired")
+
+    url=link_data["url"]
     
     background_tasks.add_task(record_clicks,code)
             

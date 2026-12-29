@@ -12,11 +12,13 @@ Most URL shorteners will happily shorten a phishing link and help it spread. Sec
 
 - 🧠 **ML phishing detection** — every URL is scored by a trained classifier (~96–97% accuracy) before it's shortened
 - 🚫 **Explainable blocking** — unsafe links are rejected with human-readable reasons (e.g. *"contains an '@' symbol to disguise the real destination"*)
-- 🔗 **Base-62 short codes** — compact, collision-free codes from an atomic counter
+- 🔗 **Short links** — compact Base-62 codes or optional custom aliases
 - 👤 **JWT authentication** — stateless auth; every user owns their own links
 - ⚡ **Redis caching** — redirects are served from cache (sub-millisecond), not the database
 - 🛡️ **Rate limiting** — per-user and per-IP limits (incl. brute-force protection on login)
-- 📊 **Click analytics** — total clicks, per-day breakdown, and last-accessed, recorded asynchronously so redirects stay instant
+- 📊 **Click analytics** — total clicks, 7-day chart, per-day breakdown, CSV export, and last-accessed, recorded asynchronously so redirects stay instant
+- 📱 **QR codes** — preview and download an SVG QR code for any short link
+- ⏯️ **Link controls** — pause, resume, delete, or set links to expire after 1, 7, or 30 days
 - 🔒 **HTTPS** — automatic TLS via Caddy + Let's Encrypt on a custom domain
 
 ---
@@ -51,13 +53,13 @@ flowchart LR
 2. **JWT auth** validates the user; **Redis** rate-limiter checks the request budget
 3. **Dedupe check** (MongoDB) — has *this user* already shortened this URL?
 4. If new → **feature extractor** turns the URL into 13 numeric features → **ML model** predicts safe/unsafe
-5. **SAFE** → Base-62 encode an atomic counter → store `{code, url, owner}` in MongoDB → return short URL
+5. **SAFE** → use the requested alias or Base-62 encode an atomic counter → store `{code, url, owner, expires_at}` in MongoDB → return short URL
 6. **UNSAFE** → log the attempt to `blocked_links` + return the reasons → **no short link created**
 
 ### Request flow — following a short link (`/r/:code`)
 1. Browser → Caddy → `/r/:code` → FastAPI
-2. **Redis cache** lookup on the code (fast path). Miss → fall back to MongoDB and back-fill the cache
-3. `302` redirect to the destination
+2. **Redis cache** lookup on the code and its expiry/active status (fast path). Miss → fall back to MongoDB and back-fill the cache
+3. Return `410 Gone` for paused or expired links; otherwise `302` redirect to the destination
 4. Click analytics (`total_clicks`, `daily_clicks`, `last_accessed`) recorded in a **background task** so the redirect isn't delayed
 
 ---
@@ -103,11 +105,15 @@ The model itself is a bundle: a `KNNImputer` preprocessor + the best classifier 
 |---|---|:---:|---|
 | `GET`  | `/` | – | Health check |
 | `POST` | `/predict` | – | Score a URL (safe / unsafe) without shortening |
-| `POST` | `/encode` | ✅ | Shorten a URL (runs the ML gate) |
+| `POST` | `/encode` | ✅ | Shorten a URL (runs the ML gate); optional `alias` (3-30 lowercase letters, digits, or single hyphens) and `expires_in_days`: `1`, `7`, `30`, or `null` |
 | `POST` | `/auth/register` | – | Create an account |
 | `POST` | `/auth/login` | – | Log in → returns a JWT |
 | `GET`  | `/my-links` | ✅ | List the current user's links + analytics |
+| `PATCH` | `/my-links/{code}/status` | ✅ | Pause or resume one of the current user's links |
+| `DELETE` | `/my-links/{code}` | ✅ | Delete one of the current user's links |
 | `GET`  | `/r/{code}` | – | Redirect a short code to its destination |
+
+Paused or expired short links return `410 Gone` instead of redirecting. Shortening a URL that's already in your links updates its expiration setting; an existing short code cannot be changed by submitting a new alias.
 
 ---
 
